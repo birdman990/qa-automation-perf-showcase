@@ -1,0 +1,87 @@
+name: QA Automation & Perf CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  full-stack-qa-gate:
+    name: API + Web UI + k6 Load Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+
+      - name: Set up Java 17 (for Allure Report CLI)
+        uses: actions/setup-java@v4
+        with:
+          distribution: "temurin"
+          java-version: "17"
+
+      - name: Install Python Dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Install Playwright Chromium Browser
+        run: |
+          python -m playwright install --with-deps chromium
+
+      - name: Start FlashMall Mock E-Commerce Server
+        run: |
+          mkdir -p reports
+          nohup python -m uvicorn app.main:app --host 127.0.0.1 --port 8000 > reports/sut-server.log 2>&1 &
+          for i in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:8000/api/health >/dev/null; then
+              echo "FlashMall SUT server is up and healthy!"
+              exit 0
+            fi
+            sleep 0.5
+          done
+          echo "SUT server failed to start:"
+          cat reports/sut-server.log
+          exit 1
+
+      - name: Run API (pytest) & Web UI (Playwright) Tests
+        run: |
+          pytest tests/ --browser chromium --clean-alluredir
+
+      - name: Generate Single-File Allure HTML Report
+        if: always()
+        run: |
+          curl -fsSL https://github.com/allure-framework/allure2/releases/download/2.30.0/allure-2.30.0.tgz \
+            | tar -xz -C /tmp
+          /tmp/allure-2.30.0/bin/allure generate reports/allure-results -o reports/allure-report --clean --single-file
+
+      - name: Install Grafana k6
+        run: |
+          curl -fsSL https://github.com/grafana/k6/releases/download/v0.54.0/k6-v0.54.0-linux-amd64.tar.gz \
+            | sudo tar -xz --strip-components=1 -C /usr/local/bin k6-v0.54.0-linux-amd64/k6
+          k6 version
+
+      - name: Run k6 E-Commerce Core Flow Load Test
+        run: |
+          k6 run -e BASE_URL=http://127.0.0.1:8000 -e PROFILE=ci perf/ecommerce_load_test.js
+
+      - name: Upload Allure & k6 Visual Reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-automation-and-perf-reports
+          path: |
+            reports/allure-report/
+            reports/k6-report.html
+            reports/k6-summary.json
+            reports/sut-server.log
+          retention-days: 30

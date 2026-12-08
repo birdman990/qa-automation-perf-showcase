@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>核心交易链路性能压测与瓶颈调优评估报告（脱敏样板）</title>
+  <style>
+    :root {
+      --navy: #0f172a;
+      --blue: #1d4ed8;
+      --green: #059669;
+      --red: #dc2626;
+      --amber: #d97706;
+      --border: #cbd5e1;
+      --muted: #64748b;
+      --bg-soft: #f8fafc;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+      background: #e2e8f0;
+      color: var(--navy);
+      line-height: 1.55;
+      padding: 24px 0;
+    }
+    .toolbar {
+      max-width: 210mm;
+      margin: 0 auto 16px auto;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: #0f172a;
+      color: #fff;
+      padding: 12px 20px;
+      border-radius: 10px;
+      font-size: 13px;
+    }
+    .toolbar button {
+      background: #2563eb;
+      color: #fff;
+      border: none;
+      padding: 8px 16px;
+      border-radius: 6px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .page {
+      width: 210mm;
+      min-height: 296mm;
+      background: #ffffff;
+      margin: 0 auto 20px auto;
+      padding: 18mm 18mm 16mm 18mm;
+      box-shadow: 0 8px 28px rgba(15, 23, 42, 0.12);
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .page-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-end;
+      border-bottom: 2px solid var(--navy);
+      padding-bottom: 10px;
+      margin-bottom: 18px;
+    }
+    .doc-tag { font-size: 11px; color: var(--blue); font-weight: 700; letter-spacing: 0.5px; }
+    .page-title { font-size: 21px; font-weight: 800; margin-top: 2px; }
+    .stamp-pass {
+      border: 2px solid var(--green);
+      color: var(--green);
+      padding: 4px 12px;
+      border-radius: 6px;
+      font-weight: 800;
+      font-size: 13px;
+      background: #ecfdf5;
+    }
+    h2 {
+      font-size: 15px;
+      font-weight: 700;
+      border-left: 4px solid var(--blue);
+      padding-left: 10px;
+      margin: 16px 0 10px 0;
+      color: var(--navy);
+    }
+    p.desc { font-size: 12.5px; color: #334155; margin-bottom: 10px; }
+    .kpi-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      margin: 12px 0 16px 0;
+    }
+    .kpi-box {
+      background: var(--bg-soft);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+    }
+    .kpi-box .label { font-size: 11px; color: var(--muted); }
+    .kpi-box .value { font-size: 20px; font-weight: 800; color: var(--blue); margin-top: 4px; }
+    .kpi-box .delta { font-size: 11px; color: var(--green); font-weight: 600; margin-top: 2px; }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+      margin-bottom: 14px;
+    }
+    th, td {
+      border: 1px solid var(--border);
+      padding: 8px 10px;
+      text-align: left;
+    }
+    th {
+      background: #f1f5f9;
+      font-weight: 700;
+      color: #1e293b;
+    }
+    .bad { color: var(--red); font-weight: 700; }
+    .good { color: var(--green); font-weight: 700; }
+    .code-box {
+      background: #0f172a;
+      color: #e2e8f0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 11px;
+      padding: 12px 14px;
+      border-radius: 8px;
+      line-height: 1.5;
+      margin-bottom: 12px;
+      overflow-x: hidden;
+    }
+    .code-warn { color: #fbbf24; }
+    .code-err { color: #f87171; }
+    .code-ok { color: #34d399; }
+    .chart-card {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 14px;
+      background: #fff;
+      margin-bottom: 14px;
+    }
+    .two-col {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+    }
+    .info-box {
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px 14px;
+      background: var(--bg-soft);
+      font-size: 12px;
+    }
+    .info-box h3 { font-size: 13px; margin-bottom: 6px; color: #1e293b; }
+    .info-box ul { padding-left: 16px; color: #334155; }
+    .info-box li { margin-bottom: 4px; }
+    .page-footer {
+      border-top: 1px solid #e2e8f0;
+      padding-top: 8px;
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    @media print {
+      @page { size: A4 portrait; margin: 0; }
+      body { background: #fff; padding: 0; }
+      .toolbar { display: none !important; }
+      .page {
+        box-shadow: none;
+        margin: 0;
+        width: 210mm;
+        height: 297mm;
+        page-break-after: always;
+      }
+      .page:last-child { page-break-after: auto; }
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <span>📄 3 页脱敏压测交付样板报告（可直接导出 PDF 用作小红书干货配图 / 闲鱼商品首图）</span>
+    <button onclick="window.print()">🖨️ 导出为 3 页高清 PDF (Cmd/Ctrl + P)</button>
+  </div>
+
+  <!-- ==================== 第 1 页：综述与并发阶梯模型 ==================== -->
+  <section class="page">
+    <div>
+      <div class="page-header">
+        <div>
+          <div class="doc-tag">CONFIDENTIAL · 客户脱敏交付样板 (编号: QA-PERF-2026-089)</div>
+          <div class="page-title">某新零售电商大促核心交易链路 · 性能压测与调优报告</div>
+        </div>
+        <div class="stamp-pass">✓ 调优后符合上线 SLA</div>
+      </div>
+
+      <h2>一、 压测背景与验收目标</h2>
+      <p class="desc">
+        针对该电商系统“大促秒杀”上线前的容量摸底需求，围绕<strong>「用户登录鉴权 → 商品列表查询 → 购物车加购 → 订单创建与库存扣减」</strong>四步核心漏斗链路开展全链路阶梯压测。上线 SLA 要求峰值并发下全局 <strong>P95 &lt; 500ms、P99 &lt; 1000ms、业务错误率 &lt; 0.5%</strong>，且高并发抢购零超卖。
+      </p>
+
+      <div class="kpi-row">
+        <div class="kpi-box">
+          <div class="label">调优后峰值吞吐 (TPS)</div>
+          <div class="value">318.4 /s</div>
+          <div class="delta">较调优前 +418.5%</div>
+        </div>
+        <div class="kpi-box">
+          <div class="label">下单链路 P95 延迟</div>
+          <div class="value">42.6 ms</div>
+          <div class="delta">较调优前 -96.8%</div>
+        </div>
+        <div class="kpi-box">
+          <div class="label">下单链路 P99 延迟</div>
+          <div class="value">78.2 ms</div>
+          <div class="delta">远优于 1000ms 门禁</div>
+        </div>
+        <div class="kpi-box">
+          <div class="label">异常错误率 / 超卖数</div>
+          <div class="value">0.00%</div>
+          <div class="delta">库存核对 100% 精准</div>
+        </div>
+      </div>
+
+      <h2>二、 被测环境拓扑与压测工具配置</h2>
+      <table>
+        <thead>
+          <tr><th>组件角色</th><th>规格配置 (脱敏)</th><th>核心参数 / 版本</th><th>备注</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>应用服务节点</td><td>4 vCPU / 8 GB RAM × 1 实例</td><td>Python FastAPI / Uvicorn Workers</td><td>交易核心服务</td></tr>
+          <tr><td>数据存储层</td><td>4 vCPU / 16 GB RAM</td><td>MySQL 8.0 + Redis 7.2 缓存</td><td>订单表预置 20 万历史记录</td></tr>
+          <tr><td>压测施压机</td><td>独立压测节点 (内网千兆互通)</td><td>Grafana k6 v0.54 (Ramping VUs)</td><td>隔离 500 独立买家测试账号</td></tr>
+        </tbody>
+      </table>
+
+      <h2>三、 并发阶梯加压模型设计 (Concurrency Stepping Table)</h2>
+      <table>
+        <thead>
+          <tr><th>压测阶段</th><th>持续时长</th><th>并发虚拟用户 (VUs)</th><th>业务流量配比</th><th>设计目的</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Stage 1 · 预热爬坡</td><td>0 ~ 3 min</td><td>0 → 20 VUs</td><td>登录15% / 浏览45% / 加购25% / 下单15%</td><td>预热连接池与 JIT/缓存，排除冷启动毛刺</td></tr>
+          <tr><td>Stage 2 · 日常稳态</td><td>3 ~ 10 min</td><td>20 → 60 VUs</td><td>同上标准漏斗配比</td><td>验证常规促销流量下的资源水位稳定性</td></tr>
+          <tr><td>Stage 3 · 秒杀洪峰</td><td>10 ~ 18 min</td><td>60 → 120 VUs</td><td>高并发集中冲刺爆款 SKU-1001</td><td>探测单机极限吞吐拐点、锁竞争与连接池上限</td></tr>
+          <tr><td>Stage 4 · 回落恢复</td><td>18 ~ 20 min</td><td>120 → 0 VUs</td><td>平滑退坡</td><td>观测连接释放、内存回收是否存在泄漏</td></tr>
+        </tbody>
+      </table>
+
+      <div class="info-box">
+        <h3>📌 首轮摸底压测发现的关键隐患摘要</h3>
+        <ul>
+          <li>当并发爬升至 <strong>65 VUs</strong> 拐点时，下单接口 P95 响应时间从 190ms 陡增至 <strong>1,340ms</strong>，并伴随 <strong>3.42%</strong> 的 HTTP 503 超时报错。</li>
+          <li>通过 APM 链路追踪与数据库慢日志联合排查，精准定位出<strong>「订单校验慢 SQL 全表扫描」</strong>与<strong>「数据库连接池耗尽排队」</strong>两大根因（详见第 2 页）。</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="page-footer">
+      <span>QA Engineering Showcase · 自动化测试与性能容量评估交付样板</span>
+      <span>第 1 页 / 共 3 页</span>
+    </div>
+  </section>
+
+  <!-- ==================== 第 2 页：响应时间曲线与瓶颈根因定位 ==================== -->
+  <section class="page">
+    <div>
+      <div class="page-header">
+        <div>
+          <div class="doc-tag">ROOT CAUSE ANALYSIS · 性能曲线与瓶颈定位取证</div>
+          <div class="page-title">P95 / P99 响应时间趋势曲线与数据库瓶颈定位</div>
+        </div>
+        <div class="stamp-pass">瓶颈已闭环修复</div>
+      </div>
+
+      <h2>四、 调优前后 P95 / P99 响应耗时随并发阶梯变化曲线</h2>
+      <div class="chart-card">
+        <svg viewBox="0 0 680 235" width="100%" height="225" xmlns="http://www.w3.org/2000/svg">
+          <!-- 背景网格与 SLA 红线 -->
+          <rect x="55" y="15" width="600" height="175" fill="#f8fafc" stroke="#e2e8f0" />
+          <line x1="55" y1="58" x2="655" y2="58" stroke="#e2e8f0" stroke-dasharray="3,3" />
+          <line x1="55" y1="102" x2="655" y2="102" stroke="#e2e8f0" stroke-dasharray="3,3" />
+          <line x1="55" y1="146" x2="655" y2="146" stroke="#e2e8f0" stroke-dasharray="3,3" />
+          <!-- SLA 500ms 警戒线 -->
+          <line x1="55" y1="128" x2="655" y2="128" stroke="#f59e0b" stroke-width="1.5" stroke-dasharray="6,4" />
+          <text x="62" y="123" font-size="10" fill="#d97706" font-weight="bold">SLA 门禁阈值线 (P95 = 500ms)</text>
+
+          <!-- Y 轴刻度 -->
+          <text x="48" y="20" font-size="10" fill="#64748b" text-anchor="end">1500ms</text>
+          <text x="48" y="62" font-size="10" fill="#64748b" text-anchor="end">1100ms</text>
+          <text x="48" y="106" font-size="10" fill="#64748b" text-anchor="end">700ms</text>
+          <text x="48" y="150" font-size="10" fill="#64748b" text-anchor="end">300ms</text>
+          <text x="48" y="190" font-size="10" fill="#64748b" text-anchor="end">0ms</text>
+
+          <!-- X 轴刻度 -->
+          <text x="80" y="208" font-size="10" fill="#475569" text-anchor="middle">10 VUs</text>
+          <text x="200" y="208" font-size="10" fill="#475569" text-anchor="middle">40 VUs</text>
+          <text x="330" y="208" font-size="10" fill="#475569" text-anchor="middle">65 VUs (拐点)</text>
+          <text x="465" y="208" font-size="10" fill="#475569" text-anchor="middle">100 VUs</text>
+          <text x="600" y="208" font-size="10" fill="#475569" text-anchor="middle">120 VUs (洪峰)</text>
+
+          <!-- 调优前 P95 曲线 (红色陡升) -->
+          <polyline fill="none" stroke="#dc2626" stroke-width="2.8"
+            points="80,172 200,158 330,118 465,54 600,26" />
+          <circle cx="80" cy="172" r="4" fill="#dc2626" />
+          <circle cx="200" cy="158" r="4" fill="#dc2626" />
+          <circle cx="330" cy="118" r="4" fill="#dc2626" />
+          <circle cx="465" cy="54" r="4" fill="#dc2626" />
+          <circle cx="600" cy="26" r="4.5" fill="#dc2626" />
+          <text x="585" y="44" font-size="10" fill="#dc2626" font-weight="bold" text-anchor="end">调优前 P95: 1340ms (超时!)</text>
+
+          <!-- 调优后 P99 曲线 (蓝色平稳) -->
+          <polyline fill="none" stroke="#2563eb" stroke-width="2" stroke-dasharray="4,2"
+            points="80,185 200,184 330,182 465,180 600,178" />
+
+          <!-- 调优后 P95 曲线 (绿色丝滑贴底) -->
+          <polyline fill="none" stroke="#059669" stroke-width="2.8"
+            points="80,187 200,186 330,185 465,184 600,183" />
+          <circle cx="80" cy="187" r="3.5" fill="#059669" />
+          <circle cx="200" cy="186" r="3.5" fill="#059669" />
+          <circle cx="330" cy="185" r="3.5" fill="#059669" />
+          <circle cx="465" cy="184" r="3.5" fill="#059669" />
+          <circle cx="600" cy="183" r="4" fill="#059669" />
+          <text x="600" y="171" font-size="10" fill="#059669" font-weight="bold" text-anchor="end">调优后 P95: 42.6ms / P99: 78.2ms</text>
+
+          <!-- 图例 -->
+          <rect x="70" y="22" width="10" height="3" fill="#dc2626" />
+          <text x="85" y="27" font-size="10.5" fill="#334155">调优前 P95 响应耗时</text>
+          <rect x="205" y="22" width="10" height="3" fill="#059669" />
+          <text x="220" y="27" font-size="10.5" fill="#334155">调优后 P95 响应耗时</text>
+          <rect x="340" y="22" width="10" height="3" fill="#2563eb" />
+          <text x="355" y="27" font-size="10.5" fill="#334155">调优后 P99 响应耗时</text>
+        </svg>
+      </div>
+
+      <h2>五、 核心瓶颈取证（服务端日志 &amp; 数据库慢查询现场还原）</h2>
+      <div class="code-box">
+<span class="code-warn">2026-12-07 14:22:18 | WARNING | [DBPool-Saturation] pool_active=10/10 queue_wait=642ms</span>
+<span class="code-warn">  └─ SlowSQL(create_order): SELECT * FROM t_order WHERE buyer_id='vu_42' ORDER BY created_at DESC</span>
+<span class="code-err">  └─ EXPLAIN: id=1 | select_type=SIMPLE | table=t_order | type=ALL | key=NULL | rows=184920 | Extra=Using filesort (cost=486ms)</span>
+<span class="code-err">2026-12-07 14:22:19 | ERROR   | HTTP 503: Database connection pool acquire timeout after 1000ms</span>
+      </div>
+
+      <div class="two-col">
+        <div class="info-box">
+          <h3>🔍 根因 1：防重校验慢 SQL 导致全表扫描</h3>
+          <ul>
+            <li>下单接口在事务内查询买家近期未支付订单，<code>t_order</code> 表缺少 <code>(buyer_id, created_at)</code> 联合索引。</li>
+            <li>单次查询扫描 18.4 万行并触发磁盘临时排序 (<code>Using filesort</code>)，平均耗时达 380~490ms。</li>
+          </ul>
+        </div>
+        <div class="info-box">
+          <h3>🔍 根因 2：长事务拖垮数据库连接池</h3>
+          <ul>
+            <li>应用默认连接池上限仅配置为 <code>max_size=10</code>，慢查询占用连接长达 0.5 秒无法归还。</li>
+            <li>65+ 并发请求在池外排队等待超过 1000ms，引发雪崩式 <code>503 Pool Timeout</code> 报错。</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="page-footer">
+      <span>QA Engineering Showcase · 自动化测试与性能容量评估交付样板</span>
+      <span>第 2 页 / 共 3 页</span>
+    </div>
+  </section>
+
+  <!-- ==================== 第 3 页：优化前后对比与容量建议 ==================== -->
+  <section class="page">
+    <div>
+      <div class="page-header">
+        <div>
+          <div class="doc-tag">OPTIMIZATION &amp; SIGN-OFF · 调优成效量化对比与上线结论</div>
+          <div class="page-title">工程调优措施、优化前后对比与上线容量建议</div>
+        </div>
+        <div class="stamp-pass">准予上线验收</div>
+      </div>
+
+      <h2>六、 已落地性能优化方案</h2>
+      <table>
+        <thead>
+          <tr><th>瓶颈点</th><th>调优前现状</th><th>落地优化方案</th><th>验证状态</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>订单历史慢查询</strong></td>
+            <td><code>type=ALL</code> 全表扫描 18.4 万行</td>
+            <td>新增复合覆盖索引 <code>idx_buyer_created(buyer_id, created_at DESC)</code>，扫描行数降至 3 行</td>
+            <td class="good">✓ 已验证</td>
+          </tr>
+          <tr>
+            <td><strong>数据库连接池饱和</strong></td>
+            <td><code>pool_size=10</code>，事务包裹非核心逻辑</td>
+            <td>拆小事务边界，连接池调优至 <code>pool_size=30, max_overflow=20</code>，释放耗时 &lt; 4ms</td>
+            <td class="good">✓ 已验证</td>
+          </tr>
+          <tr>
+            <td><strong>热点商品库存锁竞争</strong></td>
+            <td>粗粒度表级排他锁串行等待</td>
+            <td>改为基于 SKU 行级乐观条件扣减 (<code>stock &gt;= qty</code>) + 缓存预检拦截无效请求</td>
+            <td class="good">✓ 零超卖</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h2>七、 调优前后核心性能指标对比总表 (120 VUs 峰值同口径复测)</h2>
+      <table>
+        <thead>
+          <tr><th>核心评估维度</th><th>SLA 门禁目标</th><th>调优前 (Baseline)</th><th>调优后 (Optimized)</th><th>提升幅度</th></tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>系统峰值吞吐率 (TPS)</strong></td>
+            <td>&ge; 150 req/s</td>
+            <td class="bad">61.4 req/s</td>
+            <td class="good">318.4 req/s</td>
+            <td class="good">+418.5% ↑</td>
+          </tr>
+          <tr>
+            <td><strong>下单接口平均耗时 (Avg)</strong></td>
+            <td>&lt; 200 ms</td>
+            <td class="bad">684.2 ms</td>
+            <td class="good">19.8 ms</td>
+            <td class="good">-97.1% ↓</td>
+          </tr>
+          <tr>
+            <td><strong>全局 P95 响应时间</strong></td>
+            <td>&lt; 500 ms</td>
+            <td class="bad">1,340.5 ms (不达标)</td>
+            <td class="good">42.6 ms (优秀)</td>
+            <td class="good">-96.8% ↓</td>
+          </tr>
+          <tr>
+            <td><strong>全局 P99 响应时间</strong></td>
+            <td>&lt; 1000 ms</td>
+            <td class="bad">1,892.0 ms (不达标)</td>
+            <td class="good">78.2 ms (优秀)</td>
+            <td class="good">-95.9% ↓</td>
+          </tr>
+          <tr>
+            <td><strong>请求错误率 (Error Rate)</strong></td>
+            <td>&lt; 0.50%</td>
+            <td class="bad">3.42% (503 超时)</td>
+            <td class="good">0.00%</td>
+            <td class="good">错误清零</td>
+          </tr>
+          <tr>
+            <td><strong>库存扣减一致性核对</strong></td>
+            <td>0 超卖 / 0 少扣</td>
+            <td>锁超时回滚频繁</td>
+            <td class="good">订单数 = 扣减库存数 (100% 一致)</td>
+            <td class="good">资金安全</td>
+          </tr>
+        </tbody>
+      </table>
+
+      <h2>八、 生产上线容量评估结论与运维建议</h2>
+      <div class="info-box" style="margin-bottom: 12px;">
+        <h3>✅ 最终验收结论：通过（PASS）</h3>
+        <ul>
+          <li><strong>单节点安全水位：</strong>调优后单实例可稳定承载 <strong>310+ TPS</strong> 核心下单混合流量（CPU 峰值 54%，DB 连接池活跃水位 &lt; 35%），预留充足安全冗余。</li>
+          <li><strong>水平扩容建议：</strong>若大促瞬时并发预计突破 800 TPS，建议前置网关开启限流熔断并将交易服务水平扩容至 3 副本。</li>
+          <li><strong>持续回归守护：</strong>本次接口自动化（pytest）、UI 回归（Playwright）与性能基线（k6）已全部接入 <strong>GitHub Actions CI 流水线</strong>，每次发版自动拦截性能退化。</li>
+        </ul>
+      </div>
+    </div>
+
+    <div class="page-footer">
+      <span>QA Engineering Showcase · 自动化测试与性能容量评估交付样板</span>
+      <span>第 3 页 / 共 3 页</span>
+    </div>
+  </section>
+</body>
+</html>

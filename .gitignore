@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+ENV/
+
+# Pytest & Playwright
+.pytest_cache/
+test-results/
+playwright-report/
+
+# Reports & Artifacts
+reports/allure-results/
+reports/allure-report/
+reports/k6-summary.json
+reports/k6-report.html
+
+# OS / IDE
+.DS_Store
+.idea/
+.vscode/
